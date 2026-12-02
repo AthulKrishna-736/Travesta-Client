@@ -12,7 +12,7 @@ const ChatUserList = ({ users, isLoading, selectedUser, handleSelectUser, search
                 <input
                     value={searchText}
                     type="text"
-                    className="w-full pl-8 py-1.5 placeholder:italic bg-white rounded-sm"
+                    className="w-full pl-8 py-2 placeholder:italic bg-white rounded-sm"
                     placeholder="Search users..."
                     onChange={(e) => setSearchText(e.target.value)}
                 />
@@ -26,7 +26,7 @@ const ChatUserList = ({ users, isLoading, selectedUser, handleSelectUser, search
                         return (
                             <div
                                 key={user.id}
-                                className={`flex justify-between items-center w-full p-1 cursor-pointer ${selectedUser?.id == user.id ? 'bg-gray-100 rounded-sm' : 'bg-white hover:bg-gray-50'}`}
+                                className={`flex justify-between items-center w-full p-1 cursor-pointer ${selectedUser?.id == user.id ? 'bg-gray-50 rounded-sm' : 'bg-white hover:bg-gray-50'}`}
                                 onClick={() => handleSelectUser(user)}
                             >
                                 <div className="flex items-center gap-2 w-[80%]">
