@@ -1,13 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { TRoles } from '../../types/authentication.types';
 import { getUserChatMessages, getChattedVendors, getUserUnreadChats, getUserChatAccess, MarkMsgRead } from '@/services/userService';
-import { showError } from '@/utils/customToast';
 import { getChattedCustomers, getVendorChatMessages, getVendorUnreadChats } from '@/services/vendorService';
-import { IChat, SendMessagePayload } from '@/types/chat.types';
-import { getAdminChatMessages, getAdminChatVendors, getAdminUnreadMsg } from '@/services/adminService';
+import { getAdminChatMessages, getAdminUnreadMsg, getChatVendors, getVendors } from '@/services/adminService';
 import { ICustomError, TApiSuccessResponse } from '@/types/custom.types';
-import { connectChatSocket, disconnectChatSocket, getChatSocket } from '@/utils/socket';
+import { Socket } from 'socket.io-client';
 
 //user
 export const useGetUserChatMessages = (userId: string, enabled: boolean) => {
@@ -102,15 +98,11 @@ export const useGetVendorUnreadChats = (enabled: boolean) => {
 }
 
 //admin
-export const useGetVendorsChatAdmin = (search?: string) => {
+export const useGetChatVendors = (search?: string) => {
     return useQuery({
-        queryKey: ['admin-chatted-vendors', search],
-        queryFn: () => getAdminChatVendors(search),
-        staleTime: 5 * 60 * 1000,
-        enabled: typeof search === 'string',
-        refetchOnWindowFocus: false,
-        retry: false,
-    });
+        queryKey: ['chat-vendors'],
+        queryFn: () => getChatVendors(search)
+    })
 }
 
 export const useGetAdminChatMessages = (vendorId: string, enabled: boolean) => {
@@ -134,139 +126,3 @@ export const useGetAdminUnreadChats = (enabled: boolean) => {
         retry: false,
     });
 }
-
-//socket setup
-export const useSocketChat = (isAuthenticated: boolean, userRole: TRoles, userId: string, selectedId?: string) => {
-    const [messages, setMessages] = useState<IChat[]>([]);
-    const [liveUnreadCounts, setLiveUnreadCounts] = useState<Record<string, number>>({});
-    const [typingStatus, setTypingStatus] = useState(false);
-    const [bookingError, setBookingError] = useState<string>('');
-    const typingTimeout = useRef<NodeJS.Timeout | null>(null);
-    const selectedIdRef = useRef<string | undefined>(selectedId);
-    const userIdRef = useRef<string>(userId);
-
-    useEffect(() => {
-        if (!isAuthenticated || getChatSocket()) return;
-
-        connectChatSocket();
-
-        return () => {
-            disconnectChatSocket();
-        };
-    }, [isAuthenticated]);
-
-    useEffect(() => {
-        selectedIdRef.current = selectedId;
-    }, [selectedId]);
-
-    useEffect(() => {
-        userIdRef.current = userId;
-    }, [userId]);
-
-    useEffect(() => {
-        const socket = getChatSocket();
-        if (!socket) return;
-
-        const handleReceiveMessage = (data: IChat) => {
-            const currentUserId = userIdRef.current;
-            const currentSelectedId = selectedIdRef.current;
-
-            const otherUserId =
-                data.fromId === currentUserId ? data.toId : data.fromId;
-
-            if (otherUserId === currentSelectedId) {
-                setMessages(prev => [...prev, data]);
-            } else {
-                setLiveUnreadCounts(prev => ({
-                    ...prev,
-                    [otherUserId]: (prev[otherUserId] || 0) + 1,
-                }));
-            }
-        };
-
-        const handleTypingMessage = (data: { fromId: string }) => {
-            if (data.fromId !== selectedIdRef.current) return;
-
-            setTypingStatus(true);
-            if (typingTimeout.current) clearTimeout(typingTimeout.current);
-
-            typingTimeout.current = setTimeout(() => {
-                setTypingStatus(false);
-            }, 500);
-        };
-
-        const handleReadMessage = (data: { withUserId: string }) => {
-            setLiveUnreadCounts(prev => {
-                const copy = { ...prev };
-                delete copy[data.withUserId];
-                return copy;
-            });
-        };
-
-        const handleBookingError = (message: string) => {
-            setBookingError(message);
-            socket.disconnect();
-        };
-
-        socket.on("receive_message", handleReceiveMessage);
-        socket.on("typing", handleTypingMessage);
-        socket.on("message_read", handleReadMessage);
-        socket.on("booking_error", handleBookingError);
-
-        socket.on("connect_error", (err) => {
-            showError("Socket error: " + err.message);
-        });
-
-        return () => {
-            socket.off("receive_message", handleReceiveMessage);
-            socket.off("typing", handleTypingMessage);
-            socket.off("message_read", handleReadMessage);
-            socket.off("booking_error", handleBookingError);
-        };
-    }, []);
-
-    const sendMessage = (payload: SendMessagePayload) => {
-        const socket = getChatSocket();
-        if (!socket) return;
-
-        const tempMessage = {
-            _id: `temp-${Date.now()}`,
-            fromId: userId,
-            toId: payload.toId,
-            fromRole: userRole,
-            toRole: payload.toRole,
-            message: payload.message,
-            timestamp: new Date().toISOString(),
-            isRead: false,
-        };
-        setMessages((prev) => [...prev, tempMessage])
-
-        socket.emit("send_message", payload);
-    };
-
-    const sendTyping = (toId: string, toRole: TRoles) => {
-        const socket = getChatSocket();
-        if (!socket) return;
-        socket.emit("typing", { toId, toRole });
-    };
-
-    const clearLiveUnread = (userId: string) => {
-        setLiveUnreadCounts(prev => {
-            const copy = { ...prev };
-            delete copy[userId];
-            return copy;
-        });
-    };
-
-    return {
-        messages,
-        sendMessage,
-        sendTyping,
-        typingStatus,
-        liveUnreadCounts,
-        clearLiveUnread,
-        bookingError,
-        socketConnected: Boolean(getChatSocket()?.connected),
-    };
-};
-

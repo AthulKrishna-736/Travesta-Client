@@ -18,21 +18,22 @@ export interface IChat {
 export type TResponseChat = IChat;
 
 //component props and types
-export interface IChatPageProps {
+export interface IChatUserList {
     isLoading: boolean;
     users: ChatItem[];
-    selectedUser: ChatItem;
+    selectedUser: ChatItem | null;
     handleSelectUser: (data: ChatItem) => void;
-    msg: string;
-    setMsg: (data: string) => void;
-    unreadCounts?: Record<string, number>;
-    handleSend: () => void;
-    handleTyping: () => void;
-    typingStatus: boolean;
-    currentUserId: string;
-    combinedMessages: IChat[];
     searchText: string;
     setSearchText: (data: string) => void;
+}
+
+export interface IChatPageProps {
+    selectedUser: ChatItem;
+    msg: string;
+    setMsg: (data: string) => void;
+    handleSend: () => void;
+    currentUserId: string;
+    combinedMessages: IChat[];
 }
 
 export interface IChatProps {
@@ -40,8 +41,6 @@ export interface IChatProps {
     setMsg: (msg: string) => void;
     messages: IChat[];
     handleSend: () => void;
-    handleTyping: () => void;
-    typingStatus: boolean;
     currentUserId: string;
 }
 
