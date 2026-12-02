@@ -4,7 +4,7 @@ import { io, Socket } from 'socket.io-client';
 // Setup socket instance
 let socket: Socket | null = null;
 
-export const connectChatSocket = () => {
+export const connectChatSocket = (): Socket => {
     if (socket?.connected) return socket;
 
     socket = io(env.SOCKET_URL, {
@@ -25,6 +25,8 @@ export const connectChatSocket = () => {
     socket.on("disconnect", (reason) => {
         console.log("Socket Disconnected:", reason);
     });
+
+    return socket
 };
 
 export const getChatSocket = (): Socket | null => socket;

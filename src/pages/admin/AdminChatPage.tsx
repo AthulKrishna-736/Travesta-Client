@@ -1,115 +1,75 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/store/store';
-import { useGetAdminChatMessages, useGetAdminUnreadChats, useGetVendorsChatAdmin, useMarkMsgRead, useSocketChat } from '@/hooks/user/useChat';
+import { useGetAdminChatMessages, useGetAdminUnreadChats, useGetChatVendors, useMarkMsgRead } from '@/hooks/user/useChat';
 import ChatPage from '@/components/chat/ChatPage';
 import { AdminLayout } from '@/components/layouts/AdminLayout';
-import { ChatItem } from '@/types/chat.types';
+import { ChatItem, IChat, SendMessagePayload } from '@/types/chat.types';
 import ChatUserList from '@/components/chat/ChatUserList';
+import { getChatSocket } from '@/utils/socket';
 
 
 const AdminChatPage: React.FC = () => {
+    const ADMIN_ID = useSelector((state: RootState) => state.user.user?.id);
     const [msg, setMsg] = useState('');
     const [selectedVendor, setSelectedVendor] = useState<ChatItem | null>(null);
     const [searchText, setSearchText] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState(searchText);
-    const [unreadMap, setUnreadMap] = useState<Record<string, number>>({});
-
-    const adminId = useSelector((state: RootState) => state.user.user?.id);
-    const adminRole = useSelector((state: RootState) => state.user.user?.role);
-    const isAuthenticated = Boolean(useSelector((state: RootState) => state.user.user?.id));
 
     useEffect(() => {
         const handler = setTimeout(() => setDebouncedSearch(searchText), 400);
         return () => clearTimeout(handler);
     }, [searchText]);
 
-    const { data: chattedVendorsResponse, isLoading } = useGetVendorsChatAdmin(debouncedSearch);
-    const { data: oldMessagesData } = useGetAdminChatMessages(selectedVendor?.id || '', !!selectedVendor);
-    const { data: unReadMsgResponse } = useGetAdminUnreadChats(isAuthenticated);
-    const { messages: liveMessages, sendMessage, sendTyping, typingStatus, liveUnreadCounts, clearLiveUnread } = useSocketChat(isAuthenticated, adminRole!, adminId!, selectedVendor?.id,);
-    const { mutate: markMessageAsRead } = useMarkMsgRead();
+    useEffect(() => {
+        const socket = getChatSocket();
 
-    const vendors = chattedVendorsResponse || [];
-    const unreadMsg = unReadMsgResponse?.data;
-    const oldMessages = oldMessagesData || [];
+        if (socket == null) {
+            return
+        }
+
+        const handleReceiveMessage = (payload: IChat) => {
+            setMessages((prev) => [...prev, payload]);
+        };
+
+        socket.on('receive_message', handleReceiveMessage)
+
+        return () => { socket.off('receive_message', handleReceiveMessage) }
+    }, [])
+
+
+    const { data: vendors, isLoading } = useGetChatVendors(debouncedSearch)
+    const { data: oldMessagesData } = useGetAdminChatMessages(selectedVendor?.id || '', !!selectedVendor);
+    const { mutate: markMessageAsRead } = useMarkMsgRead();
+    const [messages, setMessages] = useState<IChat[] | []>([])
+
+    useEffect(() => {
+        if (oldMessagesData) {
+            setMessages(oldMessagesData);
+        }
+    }, [oldMessagesData]);
 
     const handleSelectUser = (user: ChatItem) => {
         setSelectedVendor(user);
-        clearLiveUnread(user.id);
         markMessageAsRead(user.id);
     };
 
-    const combinedMessages = useMemo(() => {
-        const map = new Map();
-        [...oldMessages, ...liveMessages].forEach(msg => {
-            map.set(msg._id, msg);
-        });
-        return Array.from(map.values()).sort(
-            (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-        );
-    }, [oldMessages, liveMessages]);
+    const handleSendMessage = () => {
+        const socket = getChatSocket();
 
-    const mergedUnreadMap = useMemo(() => {
-        const map: Record<string, number> = {};
-
-        unreadMsg?.forEach(({ id, count }) => {
-            if (id !== selectedVendor?.id) {
-                map[id] = count;
-            }
-        });
-
-        Object.entries(liveUnreadCounts || {}).forEach(([id, count]) => {
-            if (id !== selectedVendor?.id) {
-                map[id] = (map[id] || 0) + count;
-            }
-        });
-
-        return map;
-    }, [unreadMsg, liveUnreadCounts, selectedVendor?.id]);
-
-    useEffect(() => {
-        setUnreadMap(mergedUnreadMap);
-    }, [mergedUnreadMap]);
-
-    const chatLastActivity = useMemo(() => {
-        const map = new Map<string, number>();
-
-        [...oldMessages, ...liveMessages].forEach(msg => {
-            const otherId =
-                msg.fromId === adminId ? msg.toId : msg.fromId;
-
-            const time = new Date(msg.timestamp).getTime();
-            const existing = map.get(otherId) || 0;
-
-            if (time > existing) {
-                map.set(otherId, time);
-            }
-        });
-
-        return map;
-    }, [oldMessages, liveMessages, adminId]);
-
-    const sortedChats = useMemo(() => {
-        return [...vendors].sort((a, b) => {
-            const timeA = chatLastActivity.get(a.id) || 0;
-            const timeB = chatLastActivity.get(b.id) || 0;
-            return timeB - timeA;
-        });
-    }, [vendors, chatLastActivity]);
-
-    const handleTyping = () => {
-        if (selectedVendor) {
-            sendTyping(selectedVendor.id, selectedVendor.role);
+        if (msg.trim().length == 0 || !selectedVendor || !socket) {
+            return
         }
-    };
 
-    const handleSend = () => {
-        if (!msg.trim() || !selectedVendor) return;
+        const payload: SendMessagePayload = {
+            toId: selectedVendor.id,
+            toRole: selectedVendor.role,
+            message: msg.trim()
+        }
 
-        sendMessage({ toId: selectedVendor.id, toRole: 'vendor', message: msg.trim() });
+        socket.emit("send_message", payload)
         setMsg('');
-    };
+    }
 
     return (
         <AdminLayout>
@@ -122,30 +82,20 @@ const AdminChatPage: React.FC = () => {
                     <div className='flex p-1 gap-4 rounded-sm'>
                         <ChatUserList
                             isLoading={isLoading}
-                            users={sortedChats}
+                            users={vendors ?? []}
                             selectedUser={selectedVendor}
                             handleSelectUser={handleSelectUser}
                             searchText={searchText}
                             setSearchText={setSearchText}
                         />
 
-                        {/* this image need to be the design https://imgs.search.brave.com/HFl3TqrPCAqfwmWCwGzC63_JFcIsYRn5MR1lITAb994/rs:fit:860:0:0:0/g:ce/aHR0cHM6Ly9pLnBp/bmltZy5jb20vb3Jp/Z2luYWxzL2UwLzcx/L2UwL2UwNzFlMGNl/NjYwZWVlYjIzODBm/MWQ3ZWM5ZDViYWZl/LmpwZw */}
-
                         <ChatPage
-                            isLoading={isLoading}
-                            users={sortedChats}
                             selectedUser={selectedVendor!}
-                            handleSelectUser={handleSelectUser}
                             msg={msg}
                             setMsg={setMsg}
-                            unreadCounts={unreadMap}
-                            handleSend={handleSend}
-                            handleTyping={handleTyping}
-                            typingStatus={typingStatus}
-                            currentUserId={adminId as string}
-                            combinedMessages={combinedMessages}
-                            searchText={searchText}
-                            setSearchText={setSearchText}
+                            handleSend={handleSendMessage}
+                            currentUserId={ADMIN_ID as string}
+                            combinedMessages={messages}
                         />
                     </div>
                 </div>

@@ -28,20 +28,12 @@ export interface IChatUserList {
 }
 
 export interface IChatPageProps {
-    isLoading: boolean;
-    users: ChatItem[];
     selectedUser: ChatItem;
-    handleSelectUser: (data: ChatItem) => void;
     msg: string;
     setMsg: (data: string) => void;
-    unreadCounts?: Record<string, number>;
     handleSend: () => void;
-    handleTyping: () => void;
-    typingStatus: boolean;
     currentUserId: string;
     combinedMessages: IChat[];
-    searchText: string;
-    setSearchText: (data: string) => void;
 }
 
 export interface IChatProps {
@@ -49,8 +41,6 @@ export interface IChatProps {
     setMsg: (msg: string) => void;
     messages: IChat[];
     handleSend: () => void;
-    handleTyping: () => void;
-    typingStatus: boolean;
     currentUserId: string;
 }
 

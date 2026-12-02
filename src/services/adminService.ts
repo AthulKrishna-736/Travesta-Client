@@ -74,7 +74,7 @@ export const toggleBlockAmenity = async (amenityId: string): Promise<TApiSuccess
 };
 
 //chat
-export const getAdminChatVendors = async (search?: string): Promise<ChatItem[]> => {
+export const getChatVendors = async (search?: string): Promise<ChatItem[]> => {
     const response = await axiosInstance.get(`${ADMIN_APIS.chat}/vendors`, {
         params: { search },
     })
